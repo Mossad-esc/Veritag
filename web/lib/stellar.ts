@@ -6,7 +6,7 @@ import {
   TransactionBuilder,
   type xdr,
 } from "@stellar/stellar-sdk";
-import { computeSerialHash, hexToBytes32, RegistryContract } from "@veritag/sdk";
+import { computeSerialHash, computeUnitId, hexToBytes32, RegistryContract } from "@veritag/sdk";
 
 export type VerificationStatus =
   | "AuthenticInactive"
@@ -150,23 +150,136 @@ export async function fetchLatestLedgerSequence(timeoutMs = 1500): Promise<numbe
   }
 }
 
-export async function simulateDirectOnChainVerify(
+function anonymizeAddress(address: string): string {
+  if (address.length <= 10) return address;
+  return `${address.slice(0, 5)}...${address.slice(-4)}`;
+}
+
+function mapUnitStatusToVerificationStatus(
+  unit: RegistryContract.UnitView,
+  batchRecalled: boolean,
+): VerificationStatus {
+  if (batchRecalled || unit.batch_recalled || unit.status === RegistryContract.UnitStatus.Recalled) {
+    return "Recalled";
+  }
+  if (unit.status === RegistryContract.UnitStatus.Flagged) {
+    return "Flagged";
+  }
+  if (unit.status === RegistryContract.UnitStatus.Retired) {
+    return "Retired";
+  }
+  if (unit.duplicate_attempts > 0) {
+    return "AlreadyClaimedWarning";
+  }
+  return "AuthenticActive";
+}
+
+export async function verifyViaDirectSorobanRpc(
   brand: string,
   batch: string,
-  _serial: string,
-): Promise<boolean> {
+  serial: string,
+  ledgerPromise?: Promise<number | null>,
+): Promise<VerificationSummary | null> {
   if (PUBLIC_CONFIG.contractId === "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4") {
-    return false;
+    return null;
   }
   try {
+    const batchIdBytes = hexToBytes32(batch);
+    const serialHash = computeSerialHash(serial);
+    const unitIdBytes = computeUnitId(brand, batchIdBytes, serialHash);
+    const unitIdHex = unitIdBytes.toString("hex");
+
     const client = createRegistryReadClient();
-    const tx = await client.get_batch({
-      brand,
-      batch_id: hexToBytes32(batch),
-    });
-    return Boolean(tx.result);
+    const [brandTx, batchTx, unitTx, ledgerSequence] = await Promise.all([
+      client.get_brand({ brand }),
+      client.get_batch({ brand, batch_id: batchIdBytes }),
+      client.get_unit({ unit_id: unitIdBytes }),
+      ledgerPromise ?? fetchLatestLedgerSequence(),
+    ]);
+
+    const brandInfo = brandTx.result ?? null;
+    const batchInfo = batchTx.result ?? null;
+    const unitInfo = unitTx.result ?? null;
+
+    if (!brandInfo || !batchInfo) {
+      return {
+        status: "Unknown",
+        authentic: false,
+        unitId: unitIdHex,
+        brand: {
+          address: brand,
+          domain: brandInfo?.domain ?? null,
+          verified: Boolean(brandInfo?.verified),
+        },
+        batch: null,
+        unit: null,
+        scanCount: 0,
+        suspiciousScanVolume: false,
+        contractId: PUBLIC_CONFIG.contractId,
+        ledgerSequence,
+        chainRpcSimulated: true,
+        source: "soroban-rpc-direct",
+      };
+    }
+
+    const batchSummary = {
+      batchId: batch,
+      merkleRoot: Buffer.from(batchInfo.merkle_root).toString("hex"),
+      warrantyMonths: Number(batchInfo.warranty_months),
+      recalled: Boolean(batchInfo.recalled),
+    };
+
+    if (!unitInfo) {
+      return {
+        status: batchInfo.recalled ? "Recalled" : "AuthenticInactive",
+        authentic: true,
+        unitId: unitIdHex,
+        brand: {
+          address: brand,
+          domain: brandInfo.domain || null,
+          verified: Boolean(brandInfo.verified),
+        },
+        batch: batchSummary,
+        unit: null,
+        scanCount: 0,
+        suspiciousScanVolume: false,
+        contractId: PUBLIC_CONFIG.contractId,
+        ledgerSequence,
+        chainRpcSimulated: true,
+        source: "soroban-rpc-direct",
+      };
+    }
+
+    const unitStatusName = RegistryContract.UnitStatus[unitInfo.status] ?? "Active";
+    return {
+      status: mapUnitStatusToVerificationStatus(unitInfo, batchInfo.recalled),
+      authentic: true,
+      unitId: unitIdHex,
+      brand: {
+        address: brand,
+        domain: brandInfo.domain || null,
+        verified: Boolean(brandInfo.verified),
+      },
+      batch: batchSummary,
+      unit: {
+        ownerAnonymized: anonymizeAddress(unitInfo.owner),
+        status: unitStatusName,
+        activatedAt: Number(unitInfo.activated_at),
+        warrantyExpiry: Number(unitInfo.warranty_expiry),
+        warrantyValid: Boolean(unitInfo.warranty_valid),
+        claimsUsed: Number(unitInfo.claims_used),
+        duplicateAttempts: Number(unitInfo.duplicate_attempts),
+        ownershipTransfers: Number(unitInfo.transfer_count),
+      },
+      scanCount: 0,
+      suspiciousScanVolume: unitInfo.duplicate_attempts > 0,
+      contractId: PUBLIC_CONFIG.contractId,
+      ledgerSequence,
+      chainRpcSimulated: true,
+      source: "soroban-rpc-direct",
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -289,7 +402,7 @@ export async function verifyProduct(
   serial: string,
 ): Promise<VerificationSummary> {
   const ledgerPromise = fetchLatestLedgerSequence();
-  const rpcSimPromise = simulateDirectOnChainVerify(brand, batch, serial);
+  const directRpcPromise = verifyViaDirectSorobanRpc(brand, batch, serial, ledgerPromise);
 
   try {
     const res = await fetch(
@@ -298,14 +411,14 @@ export async function verifyProduct(
     );
     if (res.ok) {
       const data = (await res.json()) as Omit<VerificationSummary, "ledgerSequence" | "source">;
-      const [ledgerSequence, chainRpcSimulated] = await Promise.all([
+      const [ledgerSequence, directSummary] = await Promise.all([
         ledgerPromise,
-        rpcSimPromise,
+        directRpcPromise,
       ]);
       return {
         ...data,
         ledgerSequence,
-        chainRpcSimulated,
+        chainRpcSimulated: Boolean(directSummary),
         source: "soroban-rpc+api",
       };
     }
@@ -313,9 +426,14 @@ export async function verifyProduct(
     // Offline or demo preview mode when backend is not running locally
   }
 
+  const directSummary = await directRpcPromise;
+  if (directSummary) {
+    return directSummary;
+  }
+
   const demo = buildDemoSummary(brand, batch, serial);
   demo.ledgerSequence = await ledgerPromise;
-  demo.chainRpcSimulated = await rpcSimPromise;
+  demo.chainRpcSimulated = false;
   return demo;
 }
 

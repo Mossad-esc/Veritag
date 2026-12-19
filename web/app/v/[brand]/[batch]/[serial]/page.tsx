@@ -1,5 +1,7 @@
 import { ActivationDrawer } from "@/components/ActivationDrawer";
+import { MerkleTreeVisualizer } from "@/components/MerkleTreeVisualizer";
 import { ProvenanceTimeline } from "@/components/ProvenanceTimeline";
+import { RecallAlertModal } from "@/components/RecallAlertModal";
 import { StatusBanner } from "@/components/StatusBanner";
 import { fetchUnitTimeline, getFileDownloadUrl, verifyProduct } from "@/lib/stellar";
 
@@ -32,6 +34,10 @@ export default async function PublicVerifyPage({ params }: VerifyPageProps) {
       </div>
 
       <StatusBanner status={summary.status} />
+
+      {isRecalled && (
+        <RecallAlertModal brandDomain={summary.brand.domain} batchId={batch} serial={serial} />
+      )}
 
       {summary.suspiciousScanVolume && (
         <div
@@ -135,22 +141,7 @@ export default async function PublicVerifyPage({ params }: VerifyPageProps) {
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 On-Chain Provenance Timeline
               </h3>
-              <ul className="space-y-1.5 text-xs">
-                {details.timeline.map((ev) => (
-                  <li
-                    key={ev.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/70"
-                  >
-                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
-                      {ev.type}
-                    </span>
-                    <span className="font-mono text-slate-600 dark:text-slate-300">
-                      Tx: {ev.txHash.slice(0, 12)}... ·{" "}
-                      {ev.finalized ? "Finalized" : "Pending Finality"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <ProvenanceTimeline events={details.timeline} />
             </div>
           )}
 
@@ -232,9 +223,29 @@ export default async function PublicVerifyPage({ params }: VerifyPageProps) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             Independent Chain Proof (Stellar Soroban)
           </h3>
-          <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-blue-300">
-            {summary.ledgerSequence ? `Ledger #${summary.ledgerSequence}` : summary.source}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              data-testid="verification-source-badge"
+              className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                summary.source === "soroban-rpc-direct"
+                  ? "border border-emerald-700 bg-emerald-900/60 text-emerald-300"
+                  : summary.source === "soroban-rpc+api"
+                    ? "border border-blue-700 bg-blue-900/60 text-blue-300"
+                    : "border border-amber-700 bg-amber-900/60 text-amber-300"
+              }`}
+            >
+              {summary.source === "soroban-rpc-direct"
+                ? "Direct Soroban RPC (Trustless)"
+                : summary.source === "soroban-rpc+api"
+                  ? "API + RPC"
+                  : "Demo Preview"}
+            </span>
+            {summary.ledgerSequence && (
+              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-blue-300">
+                Ledger #{summary.ledgerSequence}
+              </span>
+            )}
+          </div>
         </div>
         <div className="mt-3 space-y-1.5 font-mono text-xs">
           <div className="break-all">
@@ -252,6 +263,25 @@ export default async function PublicVerifyPage({ params }: VerifyPageProps) {
             </div>
           )}
         </div>
+
+        <details className="mt-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3">
+          <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wider text-blue-300 hover:text-blue-200">
+            Inspect Merkle Proof
+          </summary>
+          <div className="mt-3">
+            <MerkleTreeVisualizer
+              title="Batch Merkle Inclusion Proof"
+              leaves={
+                summary.batch
+                  ? [
+                      { label: serial, hash: summary.unitId },
+                      { label: "Batch Root Anchor", hash: summary.batch.merkleRoot },
+                    ]
+                  : undefined
+              }
+            />
+          </div>
+        </details>
       </section>
     </div>
   );
