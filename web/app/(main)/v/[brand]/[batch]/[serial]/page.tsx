@@ -2,6 +2,7 @@ import { ActivationDrawer } from "@/components/ActivationDrawer";
 import { MerkleTreeVisualizer } from "@/components/MerkleTreeVisualizer";
 import { ProvenanceTimeline } from "@/components/ProvenanceTimeline";
 import { RecallAlertModal } from "@/components/RecallAlertModal";
+import { RestoreStatePrompt } from "@/components/RestoreStatePrompt";
 import { StatusBanner } from "@/components/StatusBanner";
 import { fetchUnitTimeline, getFileDownloadUrl, verifyProduct } from "@/lib/stellar";
 
@@ -37,6 +38,16 @@ export default async function PublicVerifyPage({ params }: VerifyPageProps) {
 
       {isRecalled && (
         <RecallAlertModal brandDomain={summary.brand.domain} batchId={batch} serial={serial} />
+      )}
+
+      {(summary.status === "Archived" || summary.stateArchived) && (
+        <RestoreStatePrompt
+          brand={brand}
+          batchId={batch}
+          serial={serial}
+          unitId={summary.unitId}
+          ttlLedger={summary.ttlLedger}
+        />
       )}
 
       {summary.suspiciousScanVolume && (

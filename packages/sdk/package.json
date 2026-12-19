@@ -3,12 +3,54 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts.d.ts",
+      "import": "./dist/contracts.js",
+      "default": "./dist/contracts.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "import": "./dist/errors.js",
+      "default": "./dist/errors.js"
+    },
+    "./ingestion": {
+      "types": "./dist/ingestion.d.ts",
+      "import": "./dist/ingestion.js",
+      "default": "./dist/ingestion.js"
+    },
+    "./merkle": {
+      "types": "./dist/merkle.d.ts",
+      "import": "./dist/merkle.js",
+      "default": "./dist/merkle.js"
+    },
+    "./qr": {
+      "types": "./dist/qr.d.ts",
+      "import": "./dist/qr.js",
+      "default": "./dist/qr.js"
+    },
+    "./qr-svg": {
+      "types": "./dist/qr-svg.d.ts",
+      "import": "./dist/qr-svg.js",
+      "default": "./dist/qr-svg.js"
+    },
+    "./webauthn": {
+      "types": "./dist/webauthn.d.ts",
+      "import": "./dist/webauthn.js",
+      "default": "./dist/webauthn.js"
     }
   },
   "scripts": {
@@ -24,6 +66,7 @@
   },
   "devDependencies": {
     "fast-check": "^3.23.2",
+    "jsqr": "^1.4.0",
     "typedoc": "^0.27.6",
     "typedoc-plugin-markdown": "^4.4.0"
   }

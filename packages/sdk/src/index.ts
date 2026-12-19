@@ -1,6 +1,5 @@
-export * as RegistryContract from "./generated/contract.js";
-export * as PasskeyAccountContract from "./generated/passkey_account.js";
-export * as AccountFactoryContract from "./generated/account_factory.js";
+export * from "./contracts.js";
+export * from "./client.js";
 export * from "./merkle.js";
 export * from "./qr.js";
 export * from "./qr-svg.js";

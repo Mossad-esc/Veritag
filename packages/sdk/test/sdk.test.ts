@@ -22,6 +22,7 @@ import {
   generateQrSvg,
   hexToBytes32,
   parseVerifyPath,
+  parseVerifyUri,
   sha256,
   verifyMerkleProof,
 } from "../src/index.js";
@@ -72,6 +73,35 @@ describe("@veritag/sdk merkle & identifiers", () => {
 
     const parsed = parseVerifyPath(new URL(url).pathname);
     expect(parsed).toEqual({ brand, batch, serial });
+
+    // Round-trip with #s=<secret> including special characters
+    const secret = "sec+ret/with spaces&chars=123!";
+    const urlWithSecret = buildVerifyUrl("https://veritag.app/", brand, batch, serial, secret);
+    expect(urlWithSecret).toBe(
+      `https://veritag.app/v/GABC1234/${batch}/SN-2026%2F001#s=${encodeURIComponent(secret)}`,
+    );
+    expect(parseVerifyUri(urlWithSecret)).toEqual({ brand, batch, serial, secret });
+
+    // URLSearchParams-style fragments in parseVerifyPath & parseVerifyUri
+    expect(parseVerifyPath(`/v/${brand}/${batch}/SN-2026%2F001#utm=qr&s=my%2Bsecret`)).toEqual({
+      brand,
+      batch,
+      serial,
+      secret: "my+secret",
+    });
+
+    // veritag:// deep links with and without #s=
+    expect(parseVerifyUri(`veritag://v/${brand}/${batch}/SN-001#s=deep123`)).toEqual({
+      brand,
+      batch,
+      serial: "SN-001",
+      secret: "deep123",
+    });
+    expect(parseVerifyUri(`veritag://${brand}/${batch}/SN-002`)).toEqual({
+      brand,
+      batch,
+      serial: "SN-002",
+    });
   });
 
   it("extracts 65-byte P-256 public keys from SPKI DER and normalizes DER ECDSA signatures to low-S", () => {

@@ -1,4 +1,4 @@
-import { Buffer } from "buffer";
+export type QrEccLevel = "L" | "M" | "Q" | "H";
 
 export interface QrSvgOptions {
   size?: number;
@@ -6,6 +6,7 @@ export interface QrSvgOptions {
   darkColor?: string;
   lightColor?: string;
   label?: string;
+  eccLevel?: QrEccLevel;
 }
 
 interface VersionSpec {
@@ -19,23 +20,112 @@ interface VersionSpec {
   alignmentCenters: number[];
 }
 
-// ISO/IEC 18004 ECC Level L specifications for Versions 1..14 (up to 458 bytes in Byte Mode)
-const VERSION_SPECS_L: VersionSpec[] = [
-  { version: 1, totalCodewords: 26, ecCodewordsPerBlock: 7, numBlocksGroup1: 1, dataCodewordsGroup1: 19, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [] },
-  { version: 2, totalCodewords: 44, ecCodewordsPerBlock: 10, numBlocksGroup1: 1, dataCodewordsGroup1: 34, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 18] },
-  { version: 3, totalCodewords: 70, ecCodewordsPerBlock: 15, numBlocksGroup1: 1, dataCodewordsGroup1: 55, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 22] },
-  { version: 4, totalCodewords: 100, ecCodewordsPerBlock: 20, numBlocksGroup1: 1, dataCodewordsGroup1: 80, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 26] },
-  { version: 5, totalCodewords: 134, ecCodewordsPerBlock: 26, numBlocksGroup1: 1, dataCodewordsGroup1: 108, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 30] },
-  { version: 6, totalCodewords: 172, ecCodewordsPerBlock: 18, numBlocksGroup1: 2, dataCodewordsGroup1: 68, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 34] },
-  { version: 7, totalCodewords: 196, ecCodewordsPerBlock: 20, numBlocksGroup1: 2, dataCodewordsGroup1: 78, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 22, 38] },
-  { version: 8, totalCodewords: 242, ecCodewordsPerBlock: 24, numBlocksGroup1: 2, dataCodewordsGroup1: 97, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 24, 42] },
-  { version: 9, totalCodewords: 292, ecCodewordsPerBlock: 30, numBlocksGroup1: 2, dataCodewordsGroup1: 116, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 26, 46] },
-  { version: 10, totalCodewords: 346, ecCodewordsPerBlock: 18, numBlocksGroup1: 2, dataCodewordsGroup1: 68, numBlocksGroup2: 2, dataCodewordsGroup2: 69, alignmentCenters: [6, 28, 50] },
-  { version: 11, totalCodewords: 404, ecCodewordsPerBlock: 20, numBlocksGroup1: 4, dataCodewordsGroup1: 81, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 30, 54] },
-  { version: 12, totalCodewords: 466, ecCodewordsPerBlock: 24, numBlocksGroup1: 2, dataCodewordsGroup1: 92, numBlocksGroup2: 2, dataCodewordsGroup2: 93, alignmentCenters: [6, 32, 58] },
-  { version: 13, totalCodewords: 532, ecCodewordsPerBlock: 26, numBlocksGroup1: 4, dataCodewordsGroup1: 107, numBlocksGroup2: 0, dataCodewordsGroup2: 0, alignmentCenters: [6, 34, 62] },
-  { version: 14, totalCodewords: 581, ecCodewordsPerBlock: 30, numBlocksGroup1: 3, dataCodewordsGroup1: 115, numBlocksGroup2: 1, dataCodewordsGroup2: 116, alignmentCenters: [6, 26, 46, 66] },
+type EcBlockTuple = readonly [
+  ecCodewordsPerBlock: number,
+  numBlocksGroup1: number,
+  dataCodewordsGroup1: number,
+  numBlocksGroup2: number,
+  dataCodewordsGroup2: number,
 ];
+
+interface VersionBase {
+  version: number;
+  totalCodewords: number;
+  alignmentCenters: number[];
+}
+
+const VERSION_BASE: readonly VersionBase[] = [
+  { version: 1, totalCodewords: 26, alignmentCenters: [] },
+  { version: 2, totalCodewords: 44, alignmentCenters: [6, 18] },
+  { version: 3, totalCodewords: 70, alignmentCenters: [6, 22] },
+  { version: 4, totalCodewords: 100, alignmentCenters: [6, 26] },
+  { version: 5, totalCodewords: 134, alignmentCenters: [6, 30] },
+  { version: 6, totalCodewords: 172, alignmentCenters: [6, 34] },
+  { version: 7, totalCodewords: 196, alignmentCenters: [6, 22, 38] },
+  { version: 8, totalCodewords: 242, alignmentCenters: [6, 24, 42] },
+  { version: 9, totalCodewords: 292, alignmentCenters: [6, 26, 46] },
+  { version: 10, totalCodewords: 346, alignmentCenters: [6, 28, 50] },
+  { version: 11, totalCodewords: 404, alignmentCenters: [6, 30, 54] },
+  { version: 12, totalCodewords: 466, alignmentCenters: [6, 32, 58] },
+  { version: 13, totalCodewords: 532, alignmentCenters: [6, 34, 62] },
+  { version: 14, totalCodewords: 581, alignmentCenters: [6, 26, 46, 66] },
+];
+
+// ISO/IEC 18004 Table 9 EC block specifications for Versions 1..14 across Levels L, M, Q, H
+const ECC_BLOCK_SPECS: Record<QrEccLevel, readonly EcBlockTuple[]> = {
+  L: [
+    [7, 1, 19, 0, 0],
+    [10, 1, 34, 0, 0],
+    [15, 1, 55, 0, 0],
+    [20, 1, 80, 0, 0],
+    [26, 1, 108, 0, 0],
+    [18, 2, 68, 0, 0],
+    [20, 2, 78, 0, 0],
+    [24, 2, 97, 0, 0],
+    [30, 2, 116, 0, 0],
+    [18, 2, 68, 2, 69],
+    [20, 4, 81, 0, 0],
+    [24, 2, 92, 2, 93],
+    [26, 4, 107, 0, 0],
+    [30, 3, 115, 1, 116],
+  ],
+  M: [
+    [10, 1, 16, 0, 0],
+    [16, 1, 28, 0, 0],
+    [26, 1, 44, 0, 0],
+    [18, 2, 32, 0, 0],
+    [24, 2, 43, 0, 0],
+    [16, 4, 27, 0, 0],
+    [18, 4, 31, 0, 0],
+    [22, 2, 38, 2, 39],
+    [22, 3, 36, 2, 37],
+    [26, 4, 43, 1, 44],
+    [30, 1, 50, 4, 51],
+    [22, 6, 36, 2, 37],
+    [22, 8, 37, 1, 38],
+    [24, 4, 40, 5, 41],
+  ],
+  Q: [
+    [13, 1, 13, 0, 0],
+    [22, 1, 22, 0, 0],
+    [18, 2, 17, 0, 0],
+    [26, 2, 24, 0, 0],
+    [18, 2, 15, 2, 16],
+    [24, 4, 19, 0, 0],
+    [18, 2, 14, 4, 15],
+    [22, 4, 18, 2, 19],
+    [20, 4, 16, 4, 17],
+    [24, 6, 19, 2, 20],
+    [28, 4, 22, 4, 23],
+    [26, 4, 20, 6, 21],
+    [24, 8, 20, 4, 21],
+    [20, 11, 16, 5, 17],
+  ],
+  H: [
+    [17, 1, 9, 0, 0],
+    [28, 1, 16, 0, 0],
+    [22, 2, 13, 0, 0],
+    [16, 4, 9, 0, 0],
+    [22, 2, 11, 2, 12],
+    [28, 4, 15, 0, 0],
+    [26, 4, 13, 1, 14],
+    [26, 4, 14, 2, 15],
+    [24, 4, 12, 4, 13],
+    [28, 6, 15, 2, 16],
+    [24, 3, 12, 8, 13],
+    [28, 7, 14, 4, 15],
+    [22, 12, 11, 4, 12],
+    [24, 11, 12, 5, 13],
+  ],
+};
+
+// ISO/IEC 18004 §7.9 Format information 2-bit ECC level indicators
+const ECC_FORMAT_BITS: Record<QrEccLevel, number> = {
+  L: 0b01,
+  M: 0b00,
+  Q: 0b11,
+  H: 0b10,
+};
 
 // GF(256) tables with primitive polynomial 0x11d
 const GF_EXP = new Uint8Array(512);
@@ -89,18 +179,35 @@ function rsComputeRemainder(data: Uint8Array, ecLen: number): Uint8Array {
   return rem;
 }
 
-function selectVersion(byteLength: number): VersionSpec {
-  for (const spec of VERSION_SPECS_L) {
+function selectVersion(byteLength: number, eccLevel: QrEccLevel): VersionSpec {
+  const ecTable = ECC_BLOCK_SPECS[eccLevel];
+  let maxCapacity = 0;
+  for (let i = 0; i < VERSION_BASE.length; i++) {
+    const base = VERSION_BASE[i]!;
+    const ecTuple = ecTable[i]!;
+    const [ecCodewordsPerBlock, numBlocksGroup1, dataCodewordsGroup1, numBlocksGroup2, dataCodewordsGroup2] =
+      ecTuple;
     const totalDataCodewords =
-      spec.numBlocksGroup1 * spec.dataCodewordsGroup1 +
-      spec.numBlocksGroup2 * spec.dataCodewordsGroup2;
-    const headerBits = spec.version <= 9 ? 4 + 8 : 4 + 16;
+      numBlocksGroup1 * dataCodewordsGroup1 + numBlocksGroup2 * dataCodewordsGroup2;
+    const headerBits = base.version <= 9 ? 4 + 8 : 4 + 16;
     const maxBytes = Math.floor((totalDataCodewords * 8 - headerBits) / 8);
+    maxCapacity = maxBytes;
     if (byteLength <= maxBytes) {
-      return spec;
+      return {
+        version: base.version,
+        totalCodewords: base.totalCodewords,
+        ecCodewordsPerBlock,
+        numBlocksGroup1,
+        dataCodewordsGroup1,
+        numBlocksGroup2,
+        dataCodewordsGroup2,
+        alignmentCenters: base.alignmentCenters,
+      };
     }
   }
-  throw new Error(`QR payload too large (${byteLength} bytes; max supported is 458 bytes)`);
+  throw new Error(
+    `QR payload too large (${byteLength} bytes; max supported for ECC ${eccLevel} is ${maxCapacity} bytes)`,
+  );
 }
 
 function buildDataCodewords(bytes: Uint8Array, spec: VersionSpec): Uint8Array {
@@ -183,19 +290,194 @@ function interleaveCodewords(dataCodewords: Uint8Array, spec: VersionSpec): Uint
   return result;
 }
 
+function shouldMaskModule(maskPattern: number, r: number, c: number): boolean {
+  switch (maskPattern) {
+    case 0:
+      return (r + c) % 2 === 0;
+    case 1:
+      return r % 2 === 0;
+    case 2:
+      return c % 3 === 0;
+    case 3:
+      return (r + c) % 3 === 0;
+    case 4:
+      return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+    case 5:
+      return (r * c) % 2 + ((r * c) % 3) === 0;
+    case 6:
+      return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+    case 7:
+      return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+    default:
+      return false;
+  }
+}
+
+function writeFormatInfo(
+  modules: boolean[][],
+  eccLevel: QrEccLevel,
+  maskPattern: number,
+): void {
+  const size = modules.length;
+  const formatData = (ECC_FORMAT_BITS[eccLevel] << 3) | maskPattern;
+  let fRem = formatData;
+  for (let i = 0; i < 10; i++) {
+    fRem = (fRem << 1) ^ ((fRem >>> 9) * 0x537);
+  }
+  const formatBits = ((formatData << 10) | fRem) ^ 0x5412;
+  const setBit = (r: number, c: number, bitIdx: number) => {
+    const row = modules[r];
+    if (row) {
+      row[c] = ((formatBits >>> bitIdx) & 1) !== 0;
+    }
+  };
+
+  for (let i = 0; i <= 5; i++) setBit(8, i, i);
+  setBit(8, 7, 6);
+  setBit(8, 8, 7);
+  setBit(7, 8, 8);
+  for (let i = 9; i < 15; i++) setBit(14 - i, 8, i);
+
+  for (let i = 0; i < 8; i++) setBit(size - 1 - i, 8, i);
+  for (let i = 8; i < 15; i++) setBit(8, size - 15 + i, i);
+  const darkRow = modules[size - 8];
+  if (darkRow) {
+    darkRow[8] = true;
+  }
+}
+
+function countFinderLikePatterns(line: readonly boolean[]): number {
+  let count = 0;
+  for (let i = 0; i <= line.length - 11; i++) {
+    // D L D D D L D L L L L
+    if (
+      line[i] === true &&
+      line[i + 1] === false &&
+      line[i + 2] === true &&
+      line[i + 3] === true &&
+      line[i + 4] === true &&
+      line[i + 5] === false &&
+      line[i + 6] === true &&
+      line[i + 7] === false &&
+      line[i + 8] === false &&
+      line[i + 9] === false &&
+      line[i + 10] === false
+    ) {
+      count++;
+    }
+    // L L L L D L D D D L D
+    if (
+      line[i] === false &&
+      line[i + 1] === false &&
+      line[i + 2] === false &&
+      line[i + 3] === false &&
+      line[i + 4] === true &&
+      line[i + 5] === false &&
+      line[i + 6] === true &&
+      line[i + 7] === true &&
+      line[i + 8] === true &&
+      line[i + 9] === false &&
+      line[i + 10] === true
+    ) {
+      count++;
+    }
+  }
+  return count;
+}
+
 /**
- * Generates a boolean 2D QR matrix (true = dark module) for the given string payload.
+ * Computes the ISO/IEC 18004 §7.8.3 penalty score across all 4 evaluation rules.
  */
-export function encodeQrMatrix(payload: string): boolean[][] {
-  const bytes = Buffer.from(payload, "utf8");
-  const spec = selectVersion(bytes.length);
+function evaluatePenaltyScore(modules: readonly (readonly boolean[])[]): number {
+  const size = modules.length;
+  let penalty = 0;
+
+  // Rule 1 & Rule 3: Evaluate rows and columns
+  const colLine = new Array<boolean>(size);
+  for (let r = 0; r < size; r++) {
+    const row = modules[r]!;
+    let rowRunColor = row[0] ?? false;
+    let rowRunLen = 1;
+    for (let c = 1; c < size; c++) {
+      const val = row[c] ?? false;
+      if (val === rowRunColor) {
+        rowRunLen++;
+      } else {
+        if (rowRunLen >= 5) penalty += 3 + (rowRunLen - 5);
+        rowRunColor = val;
+        rowRunLen = 1;
+      }
+    }
+    if (rowRunLen >= 5) penalty += 3 + (rowRunLen - 5);
+    penalty += countFinderLikePatterns(row) * 40;
+  }
+
+  for (let c = 0; c < size; c++) {
+    let colRunColor = modules[0]?.[c] ?? false;
+    let colRunLen = 1;
+    colLine[0] = colRunColor;
+    for (let r = 1; r < size; r++) {
+      const val = modules[r]?.[c] ?? false;
+      colLine[r] = val;
+      if (val === colRunColor) {
+        colRunLen++;
+      } else {
+        if (colRunLen >= 5) penalty += 3 + (colRunLen - 5);
+        colRunColor = val;
+        colRunLen = 1;
+      }
+    }
+    if (colRunLen >= 5) penalty += 3 + (colRunLen - 5);
+    penalty += countFinderLikePatterns(colLine) * 40;
+  }
+
+  // Rule 2: 2x2 blocks of same color
+  for (let r = 0; r < size - 1; r++) {
+    const rowA = modules[r]!;
+    const rowB = modules[r + 1]!;
+    for (let c = 0; c < size - 1; c++) {
+      const color = rowA[c];
+      if (color === rowA[c + 1] && color === rowB[c] && color === rowB[c + 1]) {
+        penalty += 3;
+      }
+    }
+  }
+
+  // Rule 4: Proportion of dark modules relative to 50%
+  let darkCount = 0;
+  for (let r = 0; r < size; r++) {
+    const row = modules[r]!;
+    for (let c = 0; c < size; c++) {
+      if (row[c]) darkCount++;
+    }
+  }
+  const percent = (darkCount * 100) / (size * size);
+  const prev5 = Math.floor(percent / 5) * 5;
+  const next5 = Math.ceil(percent / 5) * 5;
+  const k = Math.min(Math.abs(prev5 - 50), Math.abs(next5 - 50)) / 5;
+  penalty += k * 10;
+
+  return penalty;
+}
+
+/**
+ * Generates a boolean 2D QR matrix (true = dark module) for the given string payload
+ * using the requested ECC level (default "L") and ISO/IEC 18004 8-mask penalty selection.
+ */
+export function encodeQrMatrix(payload: string, eccLevel: QrEccLevel = "L"): boolean[][] {
+  const bytes = new TextEncoder().encode(payload);
+  const spec = selectVersion(bytes.length, eccLevel);
   const size = spec.version * 4 + 17;
 
-  const modules: boolean[][] = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
-  const isFunction: boolean[][] = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const baseModules: boolean[][] = Array.from({ length: size }, () =>
+    Array<boolean>(size).fill(false),
+  );
+  const isFunction: boolean[][] = Array.from({ length: size }, () =>
+    Array<boolean>(size).fill(false),
+  );
 
   const setFunctionModule = (r: number, c: number, dark: boolean) => {
-    const modRow = modules[r];
+    const modRow = baseModules[r];
     const fnRow = isFunction[r];
     if (modRow && fnRow && c >= 0 && c < size) {
       modRow[c] = dark;
@@ -279,7 +561,7 @@ export function encodeQrMatrix(payload: string): boolean[][] {
     }
   }
 
-  // Place interleaved data + EC bits in zigzag columns
+  // Place raw unmasked data + EC bits in zigzag columns
   const codewords = interleaveCodewords(buildDataCodewords(bytes, spec), spec);
   let bitIdx = 0;
   const totalBits = codewords.length * 8;
@@ -290,7 +572,7 @@ export function encodeQrMatrix(payload: string): boolean[][] {
       const upward = ((right + 1) & 2) === 0;
       const r = upward ? size - 1 - vert : vert;
       const fnRow = isFunction[r];
-      const modRow = modules[r];
+      const modRow = baseModules[r];
       if (!fnRow || !modRow) continue;
       for (let j = 0; j < 2; j++) {
         const c = right - j;
@@ -301,36 +583,35 @@ export function encodeQrMatrix(payload: string): boolean[][] {
             dark = ((cw >>> (7 - (bitIdx & 7))) & 1) !== 0;
             bitIdx++;
           }
-          // Apply Mask 0: (r + c) % 2 === 0
-          if ((r + c) % 2 === 0) {
-            dark = !dark;
-          }
           modRow[c] = dark;
         }
       }
     }
   }
 
-  // Write Format Information for ECC Level L (01) + Mask 0 (000) -> data = 0b01000
-  const formatData = 0b01000;
-  let fRem = formatData;
-  for (let i = 0; i < 10; i++) {
-    fRem = (fRem << 1) ^ ((fRem >>> 9) * 0x537);
+  // Evaluate all 8 masks and select the minimum-penalty mask
+  let bestModules: boolean[][] | null = null;
+  let bestPenalty = Number.POSITIVE_INFINITY;
+
+  for (let maskPattern = 0; maskPattern < 8; maskPattern++) {
+    const candidate: boolean[][] = Array.from({ length: size }, (_, r) => {
+      const srcRow = baseModules[r]!;
+      const fnRow = isFunction[r]!;
+      return Array.from({ length: size }, (__, c) => {
+        const dark = srcRow[c] ?? false;
+        return !fnRow[c] && shouldMaskModule(maskPattern, r, c) ? !dark : dark;
+      });
+    });
+
+    writeFormatInfo(candidate, eccLevel, maskPattern);
+    const penalty = evaluatePenaltyScore(candidate);
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty;
+      bestModules = candidate;
+    }
   }
-  const formatBits = ((formatData << 10) | fRem) ^ 0x5412;
-  const getFormatBit = (idx: number) => ((formatBits >>> idx) & 1) !== 0;
 
-  for (let i = 0; i <= 5; i++) setFunctionModule(8, i, getFormatBit(i));
-  setFunctionModule(8, 7, getFormatBit(6));
-  setFunctionModule(8, 8, getFormatBit(7));
-  setFunctionModule(7, 8, getFormatBit(8));
-  for (let i = 9; i < 15; i++) setFunctionModule(14 - i, 8, getFormatBit(i));
-
-  for (let i = 0; i < 8; i++) setFunctionModule(size - 1 - i, 8, getFormatBit(i));
-  for (let i = 8; i < 15; i++) setFunctionModule(8, size - 15 + i, getFormatBit(i));
-  setFunctionModule(size - 8, 8, true);
-
-  return modules;
+  return bestModules!;
 }
 
 function escapeXml(str: string): string {
@@ -341,11 +622,28 @@ function escapeXml(str: string): string {
     .replace(/>/g, "&gt;");
 }
 
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const b1 = bytes[i + 1] ?? 0;
+    const b2 = bytes[i + 2] ?? 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out += BASE64_ALPHABET[(triple >>> 18) & 0x3f];
+    out += BASE64_ALPHABET[(triple >>> 12) & 0x3f];
+    out += i + 1 < bytes.length ? BASE64_ALPHABET[(triple >>> 6) & 0x3f] : "=";
+    out += i + 2 < bytes.length ? BASE64_ALPHABET[triple & 0x3f] : "=";
+  }
+  return out;
+}
+
 /**
  * Generates a self-contained SVG string for a QR code encoding `payload`.
  */
 export function generateQrSvg(payload: string, options: QrSvgOptions = {}): string {
-  const matrix = encodeQrMatrix(payload);
+  const matrix = encodeQrMatrix(payload, options.eccLevel ?? "L");
   const moduleCount = matrix.length;
   const margin = options.margin ?? 2;
   const size = options.size ?? 256;
@@ -383,5 +681,6 @@ export function generateQrSvg(payload: string, options: QrSvgOptions = {}): stri
  */
 export function generateQrDataUrl(payload: string, options: QrSvgOptions = {}): string {
   const svg = generateQrSvg(payload, options);
-  return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+  const bytes = new TextEncoder().encode(svg);
+  return `data:image/svg+xml;base64,${uint8ArrayToBase64(bytes)}`;
 }
